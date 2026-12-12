@@ -1,0 +1,352 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My Appointments</title>
+<meta name="claude:search" content="A simple appointment reminder app with large text and big buttons, made for older adults. The next appointment is shown at the top in a large blue card, with later appointments listed below as cards sorted by date and time. A large Add Appointment button opens a form for name, date, time, location and a short note. Works like a basic calendar or diary list on a phone.">
+<style>
+  :root {
+    color-scheme: light;
+    --ink: #111827;
+    --muted: #374151;
+    --bg: #F5F7FA;
+    --card: #FFFFFF;
+    --line: #9CA3AF;
+    --brand: #0A4A94;
+    --brand-dark: #073468;
+    --hero: #0A4A94;
+    --ok-bg: #E6F4EA;
+    --ok-ink: #0B5A2A;
+    --warn-bg: #FFF4E5;
+    --warn-ink: #7A3E00;
+    --err: #B00020;
+    --focus: #FFB000;
+  }
+  * { box-sizing: border-box; }
+  html { font-size: 20px; }
+  body {
+    margin: 0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, Arial, sans-serif;
+    color: var(--ink);
+    background: var(--bg);
+    line-height: 1.5;
+  }
+  .wrap { max-width: 640px; margin: 0 auto; padding: 1.25rem 1rem 3rem; }
+  h1 { font-size: 1.6rem; margin: 0.25rem 0 1.25rem; line-height: 1.25; }
+  h2 { font-size: 1.25rem; margin: 2rem 0 1rem; }
+  :focus-visible { outline: 4px solid var(--focus); outline-offset: 3px; }
+
+  .btn {
+    display: flex; align-items: center; justify-content: center; gap: 0.6rem;
+    width: 100%; min-height: 64px; padding: 0.8rem 1.2rem;
+    font: inherit; font-size: 1.15rem; font-weight: 700;
+    border-radius: 14px; border: 3px solid var(--brand);
+    cursor: pointer; text-decoration: none;
+  }
+  .btn-primary { background: var(--brand); color: #fff; }
+  .btn-primary:hover { background: var(--brand-dark); border-color: var(--brand-dark); }
+  .btn-secondary { background: #fff; color: var(--brand); }
+  .btn-secondary:hover { background: #EEF3FA; }
+  .btn svg { width: 30px; height: 30px; flex: none; }
+
+  .notice { border-radius: 12px; padding: 0.9rem 1rem; margin-bottom: 1rem; font-weight: 600; }
+  .notice-ok { background: var(--ok-bg); color: var(--ok-ink); border: 2px solid var(--ok-ink); }
+  .notice-warn { background: var(--warn-bg); color: var(--warn-ink); border: 2px solid var(--warn-ink); }
+
+  .hero {
+    background: var(--hero); color: #fff;
+    border-radius: 18px; padding: 1.4rem 1.25rem; margin-bottom: 1.5rem;
+  }
+  .hero .label { font-size: 0.95rem; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; margin: 0 0 0.4rem; }
+  .hero .when-tag {
+    display: inline-block; background: #fff; color: var(--hero);
+    font-weight: 800; border-radius: 999px; padding: 0.15rem 0.8rem; margin-bottom: 0.6rem;
+  }
+  .hero .name { font-size: 1.6rem; font-weight: 800; margin: 0 0 0.8rem; line-height: 1.25; overflow-wrap: anywhere; }
+  .hero .row svg { color: #fff; }
+  .hero .note { border-top: 2px solid rgba(255,255,255,0.5); margin-top: 0.8rem; padding-top: 0.8rem; }
+
+  .row { display: flex; align-items: flex-start; gap: 0.75rem; margin: 0.45rem 0; font-size: 1.05rem; overflow-wrap: anywhere; }
+  .row svg { width: 28px; height: 28px; flex: none; color: var(--brand); margin-top: 0.1rem; }
+  .row strong { font-weight: 700; }
+
+  .list { list-style: none; margin: 0; padding: 0; display: grid; gap: 1rem; }
+  .card {
+    background: var(--card); border: 2px solid var(--line);
+    border-radius: 16px; padding: 1.1rem 1.1rem;
+  }
+  .card .name { font-size: 1.25rem; font-weight: 800; margin: 0 0 0.5rem; overflow-wrap: anywhere; }
+  .card .when-tag { display: inline-block; font-weight: 700; color: var(--brand); margin-bottom: 0.3rem; }
+  .note { font-size: 1rem; color: inherit; margin: 0.6rem 0 0; overflow-wrap: anywhere; }
+  .card .note { color: var(--muted); }
+
+  .empty {
+    background: var(--card); border: 2px dashed var(--line); border-radius: 16px;
+    padding: 1.5rem 1.25rem; text-align: center; margin-bottom: 1.5rem;
+  }
+  .empty p { margin: 0.3rem 0; }
+
+  /* Form */
+  .field { margin-bottom: 1.4rem; }
+  label { display: block; font-weight: 700; font-size: 1.1rem; margin-bottom: 0.4rem; }
+  label .opt { font-weight: 400; color: var(--muted); }
+  label svg { width: 24px; height: 24px; vertical-align: -5px; margin-right: 0.35rem; color: var(--brand); }
+  input, textarea {
+    width: 100%; font: inherit; font-size: 1.1rem; color: var(--ink);
+    padding: 0.75rem 0.9rem; min-height: 60px;
+    border: 3px solid var(--line); border-radius: 12px; background: #fff;
+  }
+  input:focus, textarea:focus { border-color: var(--brand); }
+  textarea { min-height: 110px; resize: vertical; }
+  .hint { font-size: 0.95rem; color: var(--muted); margin: 0.3rem 0 0; }
+  .error { color: var(--err); font-weight: 700; margin: 0.4rem 0 0; }
+  input[aria-invalid="true"] { border-color: var(--err); }
+  .actions { display: grid; gap: 1rem; margin-top: 2rem; }
+  [hidden] { display: none !important; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <!-- Inline icon set -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="i-cal" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4.5" width="18" height="16.5" rx="2.5"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/></symbol>
+    <symbol id="i-pin" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h6"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></symbol>
+    <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+  </svg>
+
+  <div id="storage-warning" class="notice notice-warn" role="alert" hidden>
+    This browser is blocking storage. New appointments will disappear when you close the page.
+  </div>
+
+  <!-- HOME -->
+  <main id="home">
+    <h1>My Appointments</h1>
+    <div id="saved-msg" class="notice notice-ok" role="status" aria-live="polite" hidden></div>
+
+    <section id="next-section" aria-labelledby="next-label"></section>
+
+    <button type="button" class="btn btn-primary" id="open-add">
+      <svg aria-hidden="true"><use href="#i-plus"/></svg>
+      Add Appointment
+    </button>
+
+    <section id="later-section" aria-labelledby="later-heading" hidden>
+      <h2 id="later-heading">Coming up after that</h2>
+      <ul class="list" id="later-list"></ul>
+    </section>
+  </main>
+
+  <!-- ADD FORM -->
+  <main id="add" hidden>
+    <h1 id="add-heading" tabindex="-1">Add Appointment</h1>
+    <form id="add-form" novalidate>
+      <div class="field">
+        <label for="f-name"><svg aria-hidden="true"><use href="#i-tag"/></svg>Appointment name</label>
+        <input id="f-name" name="name" type="text" maxlength="60" autocomplete="off" aria-describedby="e-name">
+        <p class="hint">For example: Eye check-up</p>
+        <p class="error" id="e-name" hidden>Please type a name for the appointment.</p>
+      </div>
+      <div class="field">
+        <label for="f-date"><svg aria-hidden="true"><use href="#i-cal"/></svg>Date</label>
+        <input id="f-date" name="date" type="date" aria-describedby="e-date">
+        <p class="error" id="e-date" hidden>Please choose a date.</p>
+      </div>
+      <div class="field">
+        <label for="f-time"><svg aria-hidden="true"><use href="#i-clock"/></svg>Time</label>
+        <input id="f-time" name="time" type="time" aria-describedby="e-time">
+        <p class="error" id="e-time" hidden>Please choose a time.</p>
+      </div>
+      <div class="field">
+        <label for="f-loc"><svg aria-hidden="true"><use href="#i-pin"/></svg>Location <span class="opt">(optional)</span></label>
+        <input id="f-loc" name="location" type="text" maxlength="80" autocomplete="off">
+      </div>
+      <div class="field">
+        <label for="f-note"><svg aria-hidden="true"><use href="#i-note"/></svg>Short note <span class="opt">(optional)</span></label>
+        <textarea id="f-note" name="note" maxlength="140" aria-describedby="note-count"></textarea>
+        <p class="hint" id="note-count">Up to 140 letters.</p>
+      </div>
+      <div class="actions">
+        <button type="submit" class="btn btn-primary">Save Appointment</button>
+        <button type="button" class="btn btn-secondary" id="cancel-add">
+          <svg aria-hidden="true"><use href="#i-back"/></svg>
+          Cancel and go back
+        </button>
+      </div>
+    </form>
+  </main>
+</div>
+
+<script>
+(function () {
+  var KEY = 'appointment-reminder.v1';
+  var storageOk = true;
+  var memory = [];
+
+  function load() {
+    try {
+      var raw = localStorage.getItem(KEY);
+      var data = raw ? JSON.parse(raw) : [];
+      return Array.isArray(data) ? data : [];
+    } catch (e) {
+      storageOk = false;
+      return memory;
+    }
+  }
+  function save(list) {
+    memory = list;
+    try {
+      localStorage.setItem(KEY, JSON.stringify(list));
+    } catch (e) {
+      storageOk = false;
+    }
+    document.getElementById('storage-warning').hidden = storageOk;
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
+  }
+
+  function toDate(a) {
+    var d = a.date.split('-').map(Number);
+    var t = a.time.split(':').map(Number);
+    return new Date(d[0], d[1] - 1, d[2], t[0], t[1]);
+  }
+
+  function fmtDate(dt) {
+    return dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+  }
+  function fmtTime(dt) {
+    return dt.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', hour12: true });
+  }
+  function whenTag(dt, now) {
+    var a = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+    var b = new Date(dt.getFullYear(), dt.getMonth(), dt.getDate());
+    var days = Math.round((b - a) / 86400000);
+    if (days === 0) return 'Today';
+    if (days === 1) return 'Tomorrow';
+    return 'In ' + days + ' days';
+  }
+
+  function rows(a, dt) {
+    var h = '' +
+      '<div class="row"><svg aria-hidden="true"><use href="#i-cal"/></svg><span><span class="sr">Date: </span><strong>' + esc(fmtDate(dt)) + '</strong></span></div>' +
+      '<div class="row"><svg aria-hidden="true"><use href="#i-clock"/></svg><span><span class="sr">Time: </span><strong>' + esc(fmtTime(dt)) + '</strong></span></div>';
+    if (a.location) {
+      h += '<div class="row"><svg aria-hidden="true"><use href="#i-pin"/></svg><span><span class="sr">Location: </span>' + esc(a.location) + '</span></div>';
+    }
+    if (a.note) h += '<p class="note">' + esc(a.note) + '</p>';
+    return h;
+  }
+
+  function render() {
+    var now = new Date();
+    var upcoming = load()
+      .map(function (a) { return { a: a, dt: toDate(a) }; })
+      .filter(function (x) { return !isNaN(x.dt) && x.dt >= now; })
+      .sort(function (x, y) { return x.dt - y.dt; });
+
+    var next = document.getElementById('next-section');
+    if (!upcoming.length) {
+      next.innerHTML = '<div class="empty"><p id="next-label"><strong>No upcoming appointments.</strong></p>' +
+        '<p>Press the blue button below to add one.</p></div>';
+    } else {
+      var n = upcoming[0];
+      next.innerHTML = '<div class="hero">' +
+        '<p class="label" id="next-label">Next appointment</p>' +
+        '<span class="when-tag">' + esc(whenTag(n.dt, now)) + '</span>' +
+        '<p class="name">' + esc(n.a.name) + '</p>' +
+        rows(n.a, n.dt) + '</div>';
+    }
+
+    var rest = upcoming.slice(1);
+    document.getElementById('later-section').hidden = rest.length === 0;
+    document.getElementById('later-list').innerHTML = rest.map(function (x) {
+      return '<li class="card"><span class="when-tag">' + esc(whenTag(x.dt, now)) + '</span>' +
+        '<p class="name">' + esc(x.a.name) + '</p>' + rows(x.a, x.dt) + '</li>';
+    }).join('');
+  }
+
+  var home = document.getElementById('home');
+  var add = document.getElementById('add');
+  var form = document.getElementById('add-form');
+  var savedMsg = document.getElementById('saved-msg');
+
+  function showHome(focusAdd) {
+    add.hidden = true; home.hidden = false;
+    render();
+    window.scrollTo(0, 0);
+    if (focusAdd) document.getElementById('open-add').focus();
+  }
+  function showAdd() {
+    form.reset(); clearErrors();
+    savedMsg.hidden = true;
+    home.hidden = true; add.hidden = false;
+    window.scrollTo(0, 0);
+    document.getElementById('add-heading').focus();
+  }
+  function clearErrors() {
+    ['name', 'date', 'time'].forEach(function (k) {
+      document.getElementById('e-' + k).hidden = true;
+      document.getElementById('f-' + k).removeAttribute('aria-invalid');
+    });
+  }
+
+  document.getElementById('open-add').addEventListener('click', showAdd);
+  document.getElementById('cancel-add').addEventListener('click', function () { showHome(true); });
+
+  form.addEventListener('submit', function (e) {
+    e.preventDefault();
+    clearErrors();
+    var a = {
+      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      name: form.name.value.trim(),
+      date: form.date.value,
+      time: form.time.value,
+      location: form.location.value.trim(),
+      note: form.note.value.trim()
+    };
+    var firstBad = null;
+    [['name', a.name], ['date', a.date], ['time', a.time]].forEach(function (p) {
+      if (!p[1]) {
+        document.getElementById('e-' + p[0]).hidden = false;
+        var f = document.getElementById('f-' + p[0]);
+        f.setAttribute('aria-invalid', 'true');
+        if (!firstBad) firstBad = f;
+      }
+    });
+    if (firstBad) { firstBad.focus(); return; }
+
+    var list = load();
+    list.push(a);
+    save(list);
+    showHome(false);
+    var past = toDate(a) < new Date();
+    savedMsg.textContent = past
+      ? 'Saved. That date and time has already passed, so it is not shown in the list.'
+      : 'Saved: ' + a.name + '.';
+    savedMsg.className = 'notice ' + (past ? 'notice-warn' : 'notice-ok');
+    savedMsg.hidden = false;
+    document.getElementById('open-add').focus();
+  });
+
+  // Visually hidden helper text for screen readers
+  var st = document.createElement('style');
+  st.textContent = '.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}';
+  document.head.appendChild(st);
+
+  load();
+  document.getElementById('storage-warning').hidden = storageOk;
+  render();
+  setInterval(function () { if (!home.hidden) render(); }, 60000);
+})();
+</script>
+</body>
+</html>
