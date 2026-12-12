@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>My Appointments</title>
-<meta name="claude:search" content="A simple appointment reminder app with large text and big buttons, made for older adults. The next appointment is shown at the top in a large blue card, with later appointments listed below as cards sorted by date and time. A large Add Appointment button opens a form for name, date, time, location and a short note. Works like a basic calendar or diary list on a phone.">
+<meta name="claude:search" content="A simple appointment reminder app with large text and big buttons, made for older adults. The next appointment is shown at the top in a large blue card, with later appointments listed below as cards sorted by date and time. A large Add Appointment button opens a form for name, date, time, location and a short note, and each card has a Delete button that asks before removing it. Works like a basic calendar or diary list on a phone.">
 <style>
   :root {
     color-scheme: light;
@@ -103,6 +103,14 @@
   .error { color: var(--err); font-weight: 700; margin: 0.4rem 0 0; }
   input[aria-invalid="true"] { border-color: var(--err); }
   .actions { display: grid; gap: 1rem; margin-top: 2rem; }
+
+  /* Delete */
+  .btn-delete { background: #fff; color: var(--err); border-color: var(--err); margin-top: 1rem; min-height: 56px; font-size: 1.05rem; }
+  .btn-delete:hover { background: #FDECEE; }
+  .confirm { background: #fff; color: var(--ink); border: 3px solid var(--err); border-radius: 14px; padding: 1rem; margin-top: 1rem; display: grid; gap: 0.8rem; }
+  .confirm p { margin: 0; font-weight: 700; font-size: 1.1rem; }
+  .btn-yes { background: var(--err); color: #fff; border-color: var(--err); }
+  .btn-yes:hover { background: #8A0019; border-color: #8A0019; }
   [hidden] { display: none !important; }
 </style>
 </head>
@@ -117,7 +125,8 @@
     <symbol id="i-note" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 3h10l4 4v14H5z"/><path d="M9 12h6M9 16h6"/></symbol>
     <symbol id="i-plus" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="i-back" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M15 5l-7 7 7 7"/></symbol>
-    <symbol id="i-tag" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-tag"viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h16M4 18h10"/></symbol>
   </svg>
 
   <div id="storage-warning" class="notice notice-warn" role="alert" hidden>
@@ -243,7 +252,22 @@
       h += '<div class="row"><svg aria-hidden="true"><use href="#i-pin"/></svg><span><span class="sr">Location: </span>' + esc(a.location) + '</span></div>';
     }
     if (a.note) h += '<p class="note">' + esc(a.note) + '</p>';
-    return h;
+    return h + deleteArea(a, dt);
+  }
+
+  var confirmingId = null;
+
+  function deleteArea(a, dt) {
+    var id = esc(a.id);
+    if (confirmingId === a.id) {
+      return '<div class="confirm" role="group" aria-label="Confirm delete">' +
+        '<p>Delete ' + esc(a.name) + ' on ' + esc(fmtDate(dt)) + '?</p>' +
+        '<button type="button" class="btn btn-yes" data-yes="' + id + '">Yes, delete it</button>' +
+        '<button type="button" class="btn btn-secondary" data-no="' + id + '">No, keep it</button>' +
+        '</div>';
+    }
+    return '<button type="button" class="btn btn-delete" data-del="' + id + '">' +
+      '<svg aria-hidden="true"><use href="#i-trash"/></svg>Delete<span class="sr"> ' + esc(a.name) + '</span></button>';
   }
 
   function render() {
@@ -287,6 +311,7 @@
   }
   function showAdd() {
     form.reset(); clearErrors();
+    confirmingId = null;
     savedMsg.hidden = true;
     home.hidden = true; add.hidden = false;
     window.scrollTo(0, 0);
@@ -298,6 +323,38 @@
       document.getElementById('f-' + k).removeAttribute('aria-invalid');
     });
   }
+
+  function showMsg(text, kind) {
+    savedMsg.textContent = text;
+    savedMsg.className = 'notice ' + kind;
+    savedMsg.hidden = false;
+  }
+
+  home.addEventListener('click', function (e) {
+    var b = e.target.closest('button');
+    if (!b) return;
+    var id;
+    if ((id = b.getAttribute('data-del'))) {
+      confirmingId = id;
+      savedMsg.hidden = true;
+      render();
+      var no = home.querySelector('[data-no="' + CSS.escape(id) + '"]');
+      if (no) no.focus();
+    } else if ((id = b.getAttribute('data-no'))) {
+      confirmingId = null;
+      render();
+      var del = home.querySelector('[data-del="' + CSS.escape(id) + '"]');
+      if (del) del.focus();
+    } else if ((id = b.getAttribute('data-yes'))) {
+      var list = load();
+      var gone = list.filter(function (a) { return a.id === id; })[0];
+      save(list.filter(function (a) { return a.id !== id; }));
+      confirmingId = null;
+      render();
+      showMsg('Deleted: ' + (gone ? gone.name : 'appointment') + '.', 'notice-ok');
+      document.getElementById('open-add').focus();
+    }
+  });
 
   document.getElementById('open-add').addEventListener('click', showAdd);
   document.getElementById('cancel-add').addEventListener('click', function () { showHome(true); });
