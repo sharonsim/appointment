@@ -112,6 +112,13 @@
   .btn-yes { background: var(--err); color: #fff; border-color: var(--err); }
   .btn-yes:hover { background: #8A0019; border-color: #8A0019; }
   [hidden] { display: none !important; }
+
+  /* Share */
+  .share { margin-top: 3rem; border-top: 3px solid var(--line); padding-top: 0.5rem; }
+  .share p { margin: 0.8rem 0; }
+  .share-link { font-weight: 700; overflow-wrap: anywhere; color: var(--brand); }
+  .code { font-size: 1.6rem; font-weight: 800; letter-spacing: 0.08em; font-family: ui-monospace, Consolas, monospace; }
+  .btn:disabled { opacity: 0.6; cursor: wait; }
 </style>
 </head>
 <body>
@@ -149,6 +156,23 @@
       <h2 id="later-heading">Coming up after that</h2>
       <ul class="list" id="later-list"></ul>
     </section>
+
+    <section id="share" class="share" aria-labelledby="share-heading" hidden>
+      <h2 id="share-heading">Use this list on another phone</h2>
+      <p>Open this link on the other phone or computer:</p>
+      <p class="share-link" id="share-link"></p>
+      <button type="button" class="btn btn-secondary" id="copy-link">Copy link</button>
+      <p id="copy-msg" class="hint" role="status" aria-live="polite"></p>
+      <p>Or type this list code there:</p>
+      <p class="code" id="share-code"></p>
+      <form id="code-form" novalidate>
+        <label for="f-code">Have a code from another phone?</label>
+        <input id="f-code" type="text" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD-EFGH-JKLM" aria-describedby="e-code">
+        <p class="error" id="e-code" hidden>That code is not right. It has 12 letters and numbers.</p>
+        <div class="actions" style="margin-top:1rem"><button type="submit" class="btn btn-secondary">Use this code</button></div>
+      </form>
+      <p class="hint">Anyone with the code can see and change this list, so share it only with family.</p>
+    </section>
   </main>
 
   <!-- ADD FORM -->
@@ -180,8 +204,9 @@
         <textarea id="f-note" name="note" maxlength="140" aria-describedby="note-count"></textarea>
         <p class="hint" id="note-count">Up to 140 letters.</p>
       </div>
+      <p class="error" id="e-save" role="alert" hidden>Could not save. Please check the internet connection and press Save again.</p>
       <div class="actions">
-        <button type="submit" class="btn btn-primary">Save Appointment</button>
+        <button type="submit" class="btn btn-primary" id="save-btn">Save Appointment</button>
         <button type="button" class="btn btn-secondary" id="cancel-add">
           <svg aria-hidden="true"><use href="#i-back"/></svg>
           Cancel and go back
@@ -193,42 +218,109 @@
 
 <script>
 (function () {
-  var KEY = 'appointment-reminder.v1';
+  // ---- Online storage (Supabase). Leave blank to save on this device only. ----
+  var SUPABASE_URL = 'https://euhvufsdhpjwpzxpqxcr.supabase.co';
+  var SUPABASE_KEY = 'sb_publishable_v_2cGXacG-pnlLOJyWWZfA_n3BPEWlY'; // the public "anon" / publishable key, never the secret one
+  var ONLINE = !!(SUPABASE_URL && SUPABASE_KEY) &&
+    (/\.github\.io$/.test(location.hostname) || location.hostname === 'localhost');
+
+  var KEY = 'appointment-reminder.v1';          // this device's copy of the list
+  var CODE_KEY = 'appointment-reminder.code';   // this device's list code
+  var UPLOADED_KEY = 'appointment-reminder.uploaded';
   var storageOk = true;
-  var memory = [];
+  var memory = { list: [], code: '' };
+  var confirmingId = null;
+
+  // ---------- device storage ----------
+  function getItem(k) { try { return localStorage.getItem(k); } catch (e) { storageOk = false; return null; } }
+  function setItem(k, v) { try { localStorage.setItem(k, v); } catch (e) { storageOk = false; } }
 
   function load() {
-    try {
-      var raw = localStorage.getItem(KEY);
-      var data = raw ? JSON.parse(raw) : [];
-      return Array.isArray(data) ? data : [];
-    } catch (e) {
-      storageOk = false;
-      return memory;
-    }
+    var raw = getItem(KEY);
+    if (raw === null) return memory.list;
+    try { var d = JSON.parse(raw); return Array.isArray(d) ? d : []; } catch (e) { return []; }
   }
   function save(list) {
-    memory = list;
-    try {
-      localStorage.setItem(KEY, JSON.stringify(list));
-    } catch (e) {
-      storageOk = false;
-    }
-    document.getElementById('storage-warning').hidden = storageOk;
+    memory.list = list;
+    setItem(KEY, JSON.stringify(list));
+    document.getElementById('storage-warning').hidden = storageOk || ONLINE;
   }
 
+  // ---------- list code ----------
+  var ALPHA = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'; // no 0/O or 1/I
+  function newCode() {
+    var b = new Uint8Array(12), s = '';
+    crypto.getRandomValues(b);
+    for (var i = 0; i < 12; i++) s += ALPHA[b[i] % ALPHA.length];
+    return s;
+  }
+  function cleanCode(s) {
+    s = String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+    return s.length === 12 && /^[A-HJ-NP-Z2-9]+$/.test(s) ? s : '';
+  }
+  function pretty(c) { return c.slice(0, 4) + '-' + c.slice(4, 8) + '-' + c.slice(8); }
+  function getCode() { return getItem(CODE_KEY) || memory.code; }
+  function setCode(c) { memory.code = c; setItem(CODE_KEY, c); }
+
+  // ---------- server calls ----------
+  function rpc(fn, body) {
+    return fetch(SUPABASE_URL.replace(/\/$/, '') + '/rest/v1/rpc/' + fn, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': SUPABASE_KEY,
+        'Authorization': 'Bearer ' + SUPABASE_KEY
+      },
+      body: JSON.stringify(body)
+    }).then(function (r) {
+      if (!r.ok) throw new Error('Server ' + r.status);
+      return r.status === 204 ? null : r.json();
+    });
+  }
+  function serverAdd(a) {
+    return rpc('add_appointment', {
+      p_code: getCode(), p_id: a.id, p_name: a.name, p_date: a.date, p_time: a.time,
+      p_location: a.location || '', p_note: a.note || ''
+    });
+  }
+  // Upload appointments saved on this device before it went online (once).
+  function ensureUploaded() {
+    var list = load();
+    if (getItem(UPLOADED_KEY) === "yes" || !list.length) { setItem(UPLOADED_KEY, "yes"); return Promise.resolve(); }
+    return Promise.all(list.map(serverAdd)).then(function () { setItem(UPLOADED_KEY, "yes"); });
+  }
+  function refresh() {
+    if (!ONLINE) return Promise.resolve();
+    return ensureUploaded().then(function () { return rpc('get_appointments', { p_code: getCode() }); }).then(function (rows) {
+      save((rows || []).map(function (r) {
+        return { id: r.id, name: r.name, date: r.date, time: String(r.time).slice(0, 5),
+          location: r.location || '', note: r.note || '' };
+      }));
+      setOffline(false);
+      if (!home.hidden && !confirmingId) render();
+    }).catch(function () { setOffline(true); });
+  }
+  function setOffline(off) {
+    var w = document.getElementById('storage-warning');
+    if (off) {
+      w.textContent = 'No internet connection. Showing the list saved on this phone. Adding and deleting need the internet.';
+      w.hidden = false;
+    } else {
+      w.hidden = true;
+    }
+  }
+
+  // ---------- display ----------
   function esc(s) {
     return String(s == null ? '' : s)
       .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
       .replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   }
-
   function toDate(a) {
-    var d = a.date.split('-').map(Number);
-    var t = a.time.split(':').map(Number);
+    var d = String(a.date).split('-').map(Number);
+    var t = String(a.time).split(':').map(Number);
     return new Date(d[0], d[1] - 1, d[2], t[0], t[1]);
   }
-
   function fmtDate(dt) {
     return dt.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
   }
@@ -243,7 +335,19 @@
     if (days === 1) return 'Tomorrow';
     return 'In ' + days + ' days';
   }
-
+  function deleteArea(a, dt) {
+    var id = esc(a.id);
+    if (confirmingId === a.id) {
+      return '<div class="confirm" role="group" aria-label="Confirm delete">' +
+        '<p>Delete ' + esc(a.name) + ' on ' + esc(fmtDate(dt)) + '?</p>' +
+        '<p class="error" data-delerr hidden>Could not delete. Please check the internet connection and try again.</p>' +
+        '<button type="button" class="btn btn-yes" data-yes="' + id + '">Yes, delete it</button>' +
+        '<button type="button" class="btn btn-secondary" data-no="' + id + '">No, keep it</button>' +
+        '</div>';
+    }
+    return '<button type="button" class="btn btn-delete" data-del="' + id + '">' +
+      '<svg aria-hidden="true"><use href="#i-trash"/></svg>Delete<span class="sr"> ' + esc(a.name) + '</span></button>';
+  }
   function rows(a, dt) {
     var h = '' +
       '<div class="row"><svg aria-hidden="true"><use href="#i-cal"/></svg><span><span class="sr">Date: </span><strong>' + esc(fmtDate(dt)) + '</strong></span></div>' +
@@ -253,21 +357,6 @@
     }
     if (a.note) h += '<p class="note">' + esc(a.note) + '</p>';
     return h + deleteArea(a, dt);
-  }
-
-  var confirmingId = null;
-
-  function deleteArea(a, dt) {
-    var id = esc(a.id);
-    if (confirmingId === a.id) {
-      return '<div class="confirm" role="group" aria-label="Confirm delete">' +
-        '<p>Delete ' + esc(a.name) + ' on ' + esc(fmtDate(dt)) + '?</p>' +
-        '<button type="button" class="btn btn-yes" data-yes="' + id + '">Yes, delete it</button>' +
-        '<button type="button" class="btn btn-secondary" data-no="' + id + '">No, keep it</button>' +
-        '</div>';
-    }
-    return '<button type="button" class="btn btn-delete" data-del="' + id + '">' +
-      '<svg aria-hidden="true"><use href="#i-trash"/></svg>Delete<span class="sr"> ' + esc(a.name) + '</span></button>';
   }
 
   function render() {
@@ -289,7 +378,6 @@
         '<p class="name">' + esc(n.a.name) + '</p>' +
         rows(n.a, n.dt) + '</div>';
     }
-
     var rest = upcoming.slice(1);
     document.getElementById('later-section').hidden = rest.length === 0;
     document.getElementById('later-list').innerHTML = rest.map(function (x) {
@@ -298,11 +386,28 @@
     }).join('');
   }
 
+  function renderShare() {
+    var s = document.getElementById('share');
+    s.hidden = !ONLINE;
+    if (!ONLINE) return;
+    var c = getCode();
+    var link = location.origin + location.pathname + '#' + c;
+    document.getElementById('share-link').textContent = link;
+    document.getElementById('share-code').textContent = pretty(c);
+  }
+
+  // ---------- screens ----------
   var home = document.getElementById('home');
   var add = document.getElementById('add');
   var form = document.getElementById('add-form');
   var savedMsg = document.getElementById('saved-msg');
+  var saveBtn = document.getElementById('save-btn');
 
+  function showMsg(text, kind) {
+    savedMsg.textContent = text;
+    savedMsg.className = 'notice ' + kind;
+    savedMsg.hidden = false;
+  }
   function showHome(focusAdd) {
     add.hidden = true; home.hidden = false;
     render();
@@ -322,14 +427,10 @@
       document.getElementById('e-' + k).hidden = true;
       document.getElementById('f-' + k).removeAttribute('aria-invalid');
     });
+    document.getElementById('e-save').hidden = true;
   }
 
-  function showMsg(text, kind) {
-    savedMsg.textContent = text;
-    savedMsg.className = 'notice ' + kind;
-    savedMsg.hidden = false;
-  }
-
+  // ---------- delete ----------
   home.addEventListener('click', function (e) {
     var b = e.target.closest('button');
     if (!b) return;
@@ -346,24 +447,37 @@
       var del = home.querySelector('[data-del="' + CSS.escape(id) + '"]');
       if (del) del.focus();
     } else if ((id = b.getAttribute('data-yes'))) {
-      var list = load();
-      var gone = list.filter(function (a) { return a.id === id; })[0];
-      save(list.filter(function (a) { return a.id !== id; }));
-      confirmingId = null;
-      render();
-      showMsg('Deleted: ' + (gone ? gone.name : 'appointment') + '.', 'notice-ok');
-      document.getElementById('open-add').focus();
+      var gone = load().filter(function (a) { return a.id === id; })[0];
+      var done = function () {
+        save(load().filter(function (a) { return a.id !== id; }));
+        confirmingId = null;
+        render();
+        showMsg('Deleted: ' + (gone ? gone.name : 'appointment') + '.', 'notice-ok');
+        document.getElementById('open-add').focus();
+      };
+      if (!ONLINE) return done();
+      b.disabled = true;
+      rpc('delete_appointment', { p_code: getCode(), p_id: id }).then(done).catch(function () {
+        b.disabled = false;
+        var err = b.parentNode.querySelector('[data-delerr]');
+        if (err) err.hidden = false;
+      });
     }
   });
 
+  // ---------- add ----------
   document.getElementById('open-add').addEventListener('click', showAdd);
   document.getElementById('cancel-add').addEventListener('click', function () { showHome(true); });
+
+  var draftId = null;
+  form.addEventListener('input', function () { draftId = null; });
 
   form.addEventListener('submit', function (e) {
     e.preventDefault();
     clearErrors();
+    if (!draftId) draftId = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     var a = {
-      id: Date.now().toString(36) + Math.random().toString(36).slice(2, 6),
+      id: draftId,
       name: form.name.value.trim(),
       date: form.date.value,
       time: form.time.value,
@@ -381,28 +495,87 @@
     });
     if (firstBad) { firstBad.focus(); return; }
 
-    var list = load();
-    list.push(a);
-    save(list);
-    showHome(false);
-    var past = toDate(a) < new Date();
-    savedMsg.textContent = past
-      ? 'Saved. That date and time has already passed, so it is not shown in the list.'
-      : 'Saved: ' + a.name + '.';
-    savedMsg.className = 'notice ' + (past ? 'notice-warn' : 'notice-ok');
-    savedMsg.hidden = false;
-    document.getElementById('open-add').focus();
+    var done = function () {
+      draftId = null;
+      save(load().filter(function (x) { return x.id !== a.id; }).concat([a]));
+      showHome(false);
+      var past = toDate(a) < new Date();
+      showMsg(past
+        ? 'Saved. That date and time has already passed, so it is not shown in the list.'
+        : 'Saved: ' + a.name + '.', past ? 'notice-warn' : 'notice-ok');
+      document.getElementById('open-add').focus();
+    };
+    if (!ONLINE) return done();
+    saveBtn.disabled = true; saveBtn.textContent = 'Saving...';
+    serverAdd(a).then(done).catch(function () {
+      document.getElementById('e-save').hidden = false;
+    }).then(function () {
+      saveBtn.disabled = false; saveBtn.textContent = 'Save Appointment';
+    });
   });
 
-  // Visually hidden helper text for screen readers
+  // ---------- share ----------
+  document.getElementById('copy-link').addEventListener('click', function () {
+    var msg = document.getElementById('copy-msg');
+    var text = document.getElementById('share-link').textContent;
+    navigator.clipboard.writeText(text).then(function () {
+      msg.textContent = 'Link copied. Paste it into a message to yourself.';
+    }).catch(function () {
+      msg.textContent = 'Could not copy. Please write the code down instead.';
+    });
+  });
+
+  document.getElementById('code-form').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var input = document.getElementById('f-code');
+    var c = cleanCode(input.value);
+    var err = document.getElementById('e-code');
+    if (!c) { err.hidden = false; input.setAttribute('aria-invalid', 'true'); input.focus(); return; }
+    err.hidden = true; input.removeAttribute('aria-invalid');
+    switchTo(c);
+    input.value = '';
+  });
+
+  function switchTo(c) {
+    var old = getCode();
+    if (c === old) return;
+    setCode(c);
+    save([]);
+    render(); renderShare();
+    showMsg('This phone now shows the list for code ' + pretty(c) +
+      '. The old code was ' + pretty(old) + '.', 'notice-ok');
+    window.scrollTo(0, 0);
+    refresh();
+  }
+
+  // ---------- start ----------
   var st = document.createElement('style');
   st.textContent = '.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}';
   document.head.appendChild(st);
 
   load();
   document.getElementById('storage-warning').hidden = storageOk;
-  render();
-  setInterval(function () { if (!home.hidden) render(); }, 60000);
+
+  if (ONLINE) {
+    if (!getCode()) setCode(newCode());
+    var fromLink = cleanCode(location.hash.slice(1));
+    if (location.hash) history.replaceState(null, '', location.pathname);
+
+    render(); renderShare();
+    ensureUploaded().then(function () {
+      if (fromLink) switchTo(fromLink); else refresh();
+    }, function () { setOffline(true); });
+    window.addEventListener('hashchange', function () {
+      var c = cleanCode(location.hash.slice(1));
+      history.replaceState(null, '', location.pathname);
+      if (c) { showHome(false); switchTo(c); }
+    });
+    setInterval(refresh, 60000);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) refresh(); });
+  } else {
+    render();
+    setInterval(function () { if (!home.hidden) render(); }, 60000);
+  }
 })();
 </script>
 </body>
